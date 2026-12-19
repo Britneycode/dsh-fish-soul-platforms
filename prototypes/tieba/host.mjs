@@ -51,12 +51,17 @@ export async function startFixture({ accountId, allowList, onMessage, timeoutMs 
 					if (closed || !e || e.kind !== 'private-text' || e.live !== true || e.accountId !== accountId || e.userId === accountId || !validId(e.userId) || !allowed.has(e.userId) || !validId(e.conversationId) || !validId(e.messageId) || typeof e.text !== 'string' || !e.text.trim() || e.text.length > MAX_TEXT) return;
 					const key = messageKey(e);
 					if (seen.has(key)) return;
-					const event = { accountId, userId: e.userId, conversationId: e.conversationId, messageId: e.messageId, text: e.text };
-					try { await onMessage(event); } catch { return; }
+					const event = { accountId, userId: e.userId, conversationId: e.conversationId, messageId: e.messageId, text: e.text, timeMs: e.timeMs, fromSelf: e.fromSelf };
+					// A verified synthetic target may be replied to during the callback; revoke a new target on rejection.
+					const target = targetKey(event);
+					const existed = targets.has(target);
+					targets.add(target);
+					try {
+						if (await onMessage(event) === false) { if (!existed) targets.delete(target); return; }
+					} catch { if (!existed) targets.delete(target); return; }
 					if (closed) return;
 					seen.add(key);
 					if (seen.size > 2048) seen.delete(seen.values().next().value);
-					targets.add(targetKey(event));
 					if (targets.size > 2048) targets.delete(targets.values().next().value);
 				});
 				continue;
@@ -90,6 +95,6 @@ export async function startFixture({ accountId, allowList, onMessage, timeoutMs 
 			if (typeof text !== 'string' || !text.trim() || text.length > MAX_TEXT) throw new Error('invalid text');
 			return request('send', { target: { accountId, userId: target.userId, conversationId: target.conversationId }, text });
 		},
-		async stop() { failAll(); await events; }
+		async stop() { failAll(); }
 	};
 }
