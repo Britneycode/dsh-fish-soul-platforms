@@ -1,0 +1,3 @@
+- insert:
+    - id: fish-tieba-public-read
+      name: dsh-fish-tieba-public-read
