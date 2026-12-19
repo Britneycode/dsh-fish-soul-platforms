@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    {
+      "id": "tieba-public-read",
+      "name": "贴吧公开内容只读工具",
+      "kind": "dsh-tool",
+      "status": "experimental",
+      "source": { "type": "local", "path": "plugins/tieba-public-read" },
+      "capabilities": ["public-read"],
+      "summary": "匿名读取公开吧帖子摘要及指定帖第一页正文；不是贴吧私信平台接入。"
+    }
+  ]
+}

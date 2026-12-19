@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import { createReader, validate } from '../plugins/tieba-public-read/reader.mjs';
+
+assert.deepEqual(validate({ mode: 'threads', query: ' python ' }), { mode: 'threads', query: 'python' });
+assert.deepEqual(validate({ mode: 'post', query: '8641225222' }), { mode: 'post', query: '8641225222' });
+for (const args of [{mode:'post',query:'https://tieba.baidu.com/p/8641225222'}, {mode:'post',query:'1;id'}, {mode:'threads',query:'x\ny'}, {mode:'x',query:'python'}, {mode:'post',query:''}]) assert.throws(() => validate(args));
+let n = 0;
+const run = async (python, args, options) => {
+ n++;
+ assert.equal(python, '/safe/python');
+ assert.equal(args.length, 2);
+ assert.equal(options.timeout, 25000);
+ assert.equal(options.maxBuffer, 32768);
+ return { stdout: JSON.stringify({ ...JSON.parse(args[1]), items: [{ text: 'untrusted data' }] }) };
+};
+const read = createReader({python:'/safe/python', run, now:()=>1});
+assert.match(await read({mode:'post',query:'123'}), /不可信/);
+assert.equal(n,1);
+for (let i=0;i<4;i++) await read({mode:'threads',query:'python'});
+assert.match(await read({mode:'threads',query:'python'}), /上限/);
+assert.equal(n,5);
+const bad = createReader({run:async()=>{ throw new Error('secret'); }});
+assert.doesNotMatch(await bad({mode:'post',query:'123'}), /secret/);
+let finish;
+const waiting = createReader({run:()=>new Promise(resolve=>{finish=resolve;})});
+const pending = waiting({mode:'post',query:'123'});
+assert.match(await waiting({mode:'post',query:'123'}), /正在进行/);
+finish({stdout:JSON.stringify({mode:'post',query:'123',items:[]})});
+await pending;
+console.log('public reader validation, bounded execution, quota, concurrency and error redaction: OK');
