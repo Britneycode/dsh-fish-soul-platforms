@@ -1,7 +1,10 @@
-name: Offline tests
+name: Tests
 on:
   push:
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 1'
 permissions:
   contents: read
 jobs:
@@ -16,3 +19,5 @@ jobs:
         with:
           python-version: '3.13'
       - run: npm test
+      - name: Host catalog compatibility (network)
+        run: node scripts/check-host-catalog.mjs
