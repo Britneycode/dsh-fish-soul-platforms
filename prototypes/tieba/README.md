@@ -53,3 +53,18 @@ python prototypes/tieba/check-aiotieba.py
 - 已查看的 BungleCat 推送代码列出 thread、post、comment；这不足以证明它支持私信推送，且其许可证有使用和分发限制。参考：<https://github.com/adk23333/BungleCat/blob/main/reviewer.py>、<https://github.com/adk23333/BungleCat/blob/main/LICENSE>。
 - aiotieba 4.9.0 和查看到的 AioTieba4DotNet 源码均使用非 TLS 的 `ws://` 私信连接；未验证服务端是否提供受支持的 TLS 私信接口，不能将它们描述为已验证安全的替代方案。参考：<https://github.com/lumina37/aiotieba/blob/v4.9.0/src/aiotieba/core/websocket/core.py>、<https://github.com/BaWuZhuShou/AioTieba4DotNet/blob/main/AioTieba4DotNet/Transport/WebSockets/TiebaWebSocketOptions.cs>。
 - 本次检索未找到百度官方公开的贴吧私信开发文档；不代表该文档不存在。真实账户测试前应确认平台授权、可接受的传输风险、来源稳定性和测试账号范围。
+
+## 离线轮询边界原型
+
+```sh
+node prototypes/tieba/poll-probe.test.mjs
+```
+
+`poll-probe.mjs` **不是贴吧客户端，也没有接入插件或鱼**；它仅处理手工构造、参考公开 `WsMsgGroups` 字段形状的内存快照，不发网络请求、不读取凭据。跨语言输入假定已将整数 ID 无损转成十进制字符串；测试里的类型数字完全虚构，不能用于真实贴吧。
+
+- 调用者必须明确提供自身 ID、消息组与对端的一对一绑定，以及经验证的消息组类型和文本类型；未绑定组、其他发送者、未知类型、空文本及过期/未来时间不转发。时间窗口只是保守过滤，**不能证明消息实时或完整**。
+- 每个组首次出现时只建立基线；错误或含糊结果、容量耗尽或回调结果不确定时清空状态，下次建立新基线，不补发间隙消息。内存去重有上限；重启不恢复。消费回调严格返回 `true` 才算接收；`false` 必须表示无副作用、允许后续快照重试，抛错则重建基线。
+- 不按消息 ID 或时间推断顺序，不只取末条；不承诺无漏消息、顺序或恰好一次。若服务端只返回部分消息、窗口之间发生多条消息、消息被延迟展示或会话未被发现，快照差分可能漏掉甚至错误判定消息；纯离线测试无法验证这些假设。
+- Python 的 `get_group_msg` 文档要求传入消息组 ID；.NET 文档提供读取当前已知消息组的重载，但两者的会话发现、消息窗口、排序、断线和类型语义仍需独立验证。见 <https://aiotieba.cc/ref/client/>、<https://aiotieba.cc/ref/classdef/group_msg/>、<https://docs.tieba.bakasnow.com/reference/modules.html>。
+
+真实接入前，先确认受支持的账号与安全方案、官方授权和类型/身份语义，再经用户授权用专门测试账号验证读取范围、遗漏与恢复；不要将这份原型当作生产接收器。
