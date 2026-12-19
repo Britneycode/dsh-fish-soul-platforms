@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import { apiVersion, createPlugin } from '../plugins/mock/index.mjs';
+assert.equal(apiVersion, 1);
+const plugin = createPlugin();
+assert.equal(await plugin.inject({ text: 'before' }), false);
+let received;
+await plugin.start({ onMessage: async (event) => { received = event; return true; } });
+assert.equal(await plugin.inject({ text: 'hello' }), true);
+assert.equal(received.text, 'hello');
+const out = { identity: { platform: 'mock-test', account: 'a', peer: 'b', conversation: 'c' }, text: 'reply' };
+assert.deepEqual(await plugin.sendText(out), { status: 'sent' });
+assert.deepEqual(plugin.sent, [out]);
+await plugin.stop();
+assert.equal(await plugin.inject({ text: 'after' }), false);
+assert.deepEqual(await plugin.sendText(out), { status: 'failed' });
+assert.equal(plugin.sent.length, 1);
+console.log('模拟插件生命周期与收发：通过');

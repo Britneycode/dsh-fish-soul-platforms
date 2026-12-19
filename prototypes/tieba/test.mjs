@@ -57,4 +57,37 @@ try {
 	await restarted.injectFixture(base);
 	assert.equal(afterRestart.length, 1, 'deduplication does not survive process restart');
 } finally { await restarted.stop(); }
+// A reply can be produced before the inbound callback returns.
+let active, immediate = false;
+active = await startFixture({ accountId: 'bot', allowList: ['alice'], onMessage: async () => {
+ assert.deepEqual(await active.sendText(target, '立即回复'), { simulated: true });
+ immediate = true;
+} });
+try {
+ await active.injectFixture({ ...base, messageId: 'immediate' });
+ assert.equal(immediate, true, 'validated inbound target must be available during callback');
+} finally { await active.stop(); }
+// Host rejection must not grant a reply target or mark the message as delivered.
+let calls = 0;
+const refused = await startFixture({ accountId: 'bot', allowList: ['alice'], onMessage: async () => { calls++; return false; } });
+try {
+ await refused.injectFixture({ ...base, messageId: 'not-accepted' });
+ await refused.injectFixture({ ...base, messageId: 'not-accepted' });
+ assert.equal(calls, 2);
+ await assert.rejects(refused.sendText(target, '不应发送'), /unauthorized/);
+} finally { await refused.stop(); }
+
+// An unresponsive consumer must not block fixture shutdown indefinitely.
+let release, entered;
+const started = new Promise((resolve) => { entered = resolve; });
+const stalled = await startFixture({ accountId: 'bot', allowList: ['alice'], onMessage: async () => {
+ entered(); await new Promise((resolve) => { release = resolve; });
+} });
+const injecting = stalled.injectFixture({ ...base, messageId: 'stalled' }).catch((error) => error.message);
+await started;
+const stopping = stalled.stop();
+const stoppedPromptly = await Promise.race([stopping.then(() => true), new Promise((resolve) => setTimeout(() => resolve(false), 500))]);
+release(); await injecting; await stopping;
+assert.equal(stoppedPromptly, true, 'shutdown must not wait indefinitely for consumer');
+
 console.log('tieba offline fixture: passed');
