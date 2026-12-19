@@ -68,3 +68,5 @@ node prototypes/tieba/poll-probe.test.mjs
 - Python 的 `get_group_msg` 文档要求传入消息组 ID；.NET 文档提供读取当前已知消息组的重载，但两者的会话发现、消息窗口、排序、断线和类型语义仍需独立验证。见 <https://aiotieba.cc/ref/client/>、<https://aiotieba.cc/ref/classdef/group_msg/>、<https://docs.tieba.bakasnow.com/reference/modules.html>。
 
 真实接入前，先确认受支持的账号与安全方案、官方授权和类型/身份语义，再经用户授权用专门测试账号验证读取范围、遗漏与恢复；不要将这份原型当作生产接收器。
+
+详细的公开接口、枚举差异和真实测试准入条件见 [接收方案评估](reception-assessment.md)。
