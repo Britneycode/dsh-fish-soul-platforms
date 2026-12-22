@@ -1,9 +1,9 @@
 // QQ Official Bot (QQ 开放平台) optional platform adapter for dsh-fish-soul.
 // Registers on Symbol.for('dsh-fish-soul.platform-bridge.v1') regardless of load order.
-import { createConfigStore, parseLinks } from './config-store.mjs';
+import { createConfigStore, defaultConfigFile, parseLinks } from './config-store.mjs';
 import { TokenManager, QqBotGatewayWs } from './gateway-ws.mjs';
 import { QqBotRestApi } from './rest-api.mjs';
-import { probeVoiceToolchain, encodeToSilk, inboundToWav } from './voice-silk.mjs';
+import { probeVoiceToolchain, encodeToSilk, invalidateToolchainCache } from './voice-silk.mjs';
 
 export const BRIDGE_SYMBOL = Symbol.for('dsh-fish-soul.platform-bridge.v1');
 export const PENDING_SYMBOL = Symbol.for('dsh-fish-soul.platform-bridge.pending.v1');
@@ -25,17 +25,25 @@ export const CONFIG_FIELDS = [
 	{ key: 'silkEncoderPath', label: 'SILK 编码器路径（可选）', type: 'text', hint: '留空自动探测 silk_v3_encoder / python pilk；缺失时自动降级文字' }
 ];
 
-function extOfAttachment(att) {
-	const name = String(att?.filename ?? att?.url ?? '');
-	const m = /\.(silk|amr|wav|mp3|ogg|m4a)(?:\?|$)/i.exec(name);
-	return m ? `.${m[1].toLowerCase()}` : '.silk';
+function isSafeAttachmentUrl(url) {
+	return /^https?:\/\//i.test(String(url ?? '').trim());
 }
+
+const MAX_ATTACHMENTS = 5;
 
 export function createQqOfficialBotAdapter({ filePath, initialConfig = {}, fetchImpl = globalThis.fetch, WebSocketImpl = globalThis.WebSocket, encodeSilk = encodeToSilk, probeToolchain = probeVoiceToolchain } = {}) {
 	const store = createConfigStore({ filePath, initialConfig });
+	const explicitFilePath = Boolean(filePath);
 	let bridge = null;
+	let cachedToolchain = { ffmpeg: null, silk: null, ready: false, label: '待检测（启动后异步探测）' };
 	const recentPeers = [];
 	const log = (level, msg) => bridge?.log?.(level, msg);
+	const refreshToolchain = async () => {
+		const cfg = store.get();
+		const tc = await probeToolchain({ ffmpegPath: cfg.ffmpegPath, silkEncoderPath: cfg.silkEncoderPath });
+		if (tc) cachedToolchain = tc;
+		return cachedToolchain;
+	};
 	const tokenManager = new TokenManager({ getConfig: () => store.get(), fetchImpl });
 	const rest = new QqBotRestApi({ getConfig: () => store.get(), tokenManager, fetchImpl });
 	const ws = new QqBotGatewayWs({
@@ -44,7 +52,11 @@ export function createQqOfficialBotAdapter({ filePath, initialConfig = {}, fetch
 		fetchImpl,
 		WebSocketImpl,
 		log,
-		onEvent: (type, data) => { void handleGatewayEvent(type, data); }
+		onEvent: (type, data) => {
+			void handleGatewayEvent(type, data).catch((err) => {
+				log('error', `[qq-official-bot] 处理事件 ${type} 失败：${String(err instanceof Error ? err.message : err)}`);
+			});
+		}
 	});
 
 	function rememberPeer(chatType, id, preview) {
@@ -66,8 +78,9 @@ export function createQqOfficialBotAdapter({ filePath, initialConfig = {}, fetch
 		const text = String(d?.content ?? '').trim();
 		const ts = d?.timestamp ? Date.parse(d.timestamp) : Date.now();
 		if (!userId || (isGroup && !groupId)) return;
-		if (msgId) rest.noteInboundMsg(msgId, ts);
-		rememberPeer(isGroup ? 'group' : 'private', isGroup ? groupId : userId, text || '[附件]');
+		const chatType = isGroup ? 'group' : 'private';
+		const targetId = isGroup ? groupId : userId;
+		rememberPeer(chatType, targetId, text || '[附件]');
 
 		const isMaster = !isGroup && cfg.masterOpenId !== '' && userId === cfg.masterOpenId;
 		if (isGroup) {
@@ -75,27 +88,19 @@ export function createQqOfficialBotAdapter({ filePath, initialConfig = {}, fetch
 		} else if (!isMaster && !cfg.allUsers && !cfg.allowList.includes(userId)) {
 			return;
 		}
+		// 仅在通过主人 / 白名单鉴权后再记录被动回复窗口，防止陌生人刷量驱逐合法窗口
+		if (msgId) rest.noteInboundMsg(msgId, ts, { chatType, targetId });
 
 		const images = [];
 		const records = [];
-		const tc = probeToolchain({ ffmpegPath: cfg.ffmpegPath, silkEncoderPath: cfg.silkEncoderPath });
-		for (const att of Array.isArray(d?.attachments) ? d.attachments : []) {
+		for (const att of (Array.isArray(d?.attachments) ? d.attachments : []).slice(0, MAX_ATTACHMENTS)) {
 			const url = String(att?.url ?? '').trim();
 			const ct = String(att?.content_type ?? '').toLowerCase();
-			if (!url) continue;
+			if (!isSafeAttachmentUrl(url)) continue;
 			if (ct.startsWith('image/')) images.push({ url });
 			else if (ct.startsWith('audio/') || /\.(silk|amr|wav|mp3|ogg)(?:\?|$)/i.test(url)) {
-				let converted = null;
-				if (tc.ffmpeg) {
-					try {
-						const r = await fetchImpl(url, { signal: AbortSignal.timeout(15_000) });
-						if (r.ok) {
-							const buf = Buffer.from(await r.arrayBuffer());
-							converted = inboundToWav(buf, { toolchain: tc, ext: extOfAttachment(att) }).bytes;
-						}
-					} catch { /* fall back to passing URL */ }
-				}
-				records.push(converted && converted.length > 0 ? { audioBytes: converted, url } : { url });
+				// 不在插件内裸 fetch 附件 URL，统一交由宿主 safeDownload 做 SSRF 防护与字节上限下载
+				records.push({ url });
 			}
 		}
 
@@ -125,6 +130,11 @@ export function createQqOfficialBotAdapter({ filePath, initialConfig = {}, fetch
 		maxReplySegments: 4,
 		attachBridge(api) {
 			bridge = api;
+			if (!explicitFilePath && typeof api?.dataDir === 'function') {
+				const dir = String(api.dataDir() ?? '').trim();
+				if (dir) store.repoint(defaultConfigFile(dir));
+			}
+			void refreshToolchain().catch(() => { /* keep default label */ });
 			if (store.get().enabled === true) ws.start();
 		},
 		detachBridge() {
@@ -132,9 +142,8 @@ export function createQqOfficialBotAdapter({ filePath, initialConfig = {}, fetch
 			ws.stop();
 		},
 		status() {
-			const cfg = store.get();
-			const tc = probeToolchain({ ffmpegPath: cfg.ffmpegPath, silkEncoderPath: cfg.silkEncoderPath });
-			return { ...ws.status(), voiceToolchain: tc.label };
+			void refreshToolchain().catch(() => { /* keep cached label */ });
+			return { ...ws.status(), voiceToolchain: cachedToolchain.label };
 		},
 		getConfigView: () => store.view(),
 		getRecentPeers: () => [...recentPeers],
@@ -151,10 +160,16 @@ export function createQqOfficialBotAdapter({ filePath, initialConfig = {}, fetch
 			return cfg.enabled === true && cfg.proactive === true && cfg.masterOpenId !== '' && channelId === `ext:qqbot:private:${cfg.masterOpenId}`;
 		},
 		async saveConfig(patch) {
-			const next = store.update(patch);
-			if (next.enabled) ws.restart();
-			else ws.stop();
-			return { ok: true, configView: store.view() };
+			try {
+				const next = store.update(patch);
+				invalidateToolchainCache();
+				void refreshToolchain().catch(() => { /* keep cached label */ });
+				if (next.enabled) ws.restart();
+				else ws.stop();
+				return { ok: true, configView: store.view() };
+			} catch (error) {
+				return { ok: false, error: `配置保存失败：${String(error instanceof Error ? error.message : error).slice(0, 80)}` };
+			}
 		},
 		async runAction(action, payload = {}) {
 			if (action === 'reconnect') {
@@ -164,19 +179,23 @@ export function createQqOfficialBotAdapter({ filePath, initialConfig = {}, fetch
 			}
 			const id = String(payload?.id ?? '').trim();
 			if (!id) return { ok: false, error: '缺少目标 ID' };
-			if (action === 'set_master') {
-				store.update({ masterOpenId: id });
-				return { ok: true, message: `已设为主人 OpenID：${id}` };
-			}
-			if (action === 'allow_user') {
-				const cur = store.get().allowList;
-				store.update({ allowList: [...cur, id] });
-				return { ok: true, message: `已加入私聊白名单：${id}` };
-			}
-			if (action === 'allow_group') {
-				const cur = store.get().groupAllowList;
-				store.update({ groupAllowList: [...cur, id] });
-				return { ok: true, message: `已加入群白名单：${id}` };
+			try {
+				if (action === 'set_master') {
+					store.update({ masterOpenId: id });
+					return { ok: true, message: `已设为主人 OpenID：${id}` };
+				}
+				if (action === 'allow_user') {
+					const cur = store.get().allowList;
+					store.update({ allowList: [...cur, id] });
+					return { ok: true, message: `已加入私聊白名单：${id}` };
+				}
+				if (action === 'allow_group') {
+					const cur = store.get().groupAllowList;
+					store.update({ groupAllowList: [...cur, id] });
+					return { ok: true, message: `已加入群白名单：${id}` };
+				}
+			} catch (error) {
+				return { ok: false, error: `保存操作失败：${String(error instanceof Error ? error.message : error).slice(0, 80)}` };
 			}
 			return { ok: false, error: `未知操作：${action}` };
 		},
@@ -185,13 +204,13 @@ export function createQqOfficialBotAdapter({ filePath, initialConfig = {}, fetch
 			if (cfg.enabled !== true) return { ok: false, error: 'QQ 官方机器人未启用' };
 			const replyMsgId = String(replyContext?.msgId ?? '').trim();
 			const allowProactive = proactive === true && cfg.proactive === true;
-			const tc = probeToolchain({ ffmpegPath: cfg.ffmpegPath, silkEncoderPath: cfg.silkEncoderPath });
+			const tc = await refreshToolchain();
 			let degradedText = false;
 			let degradeReason = '';
 
 			for (const item of items) {
 				if (Buffer.isBuffer(item?.voiceBytes) && item.voiceBytes.length > 0) {
-					const enc = encodeSilk(item.voiceBytes, { toolchain: tc });
+					const enc = await encodeSilk(item.voiceBytes, { toolchain: tc });
 					if (enc.ok) {
 						const up = await rest.uploadMedia({ chatType, targetId, fileType: 3, bytes: enc.bytes });
 						if (!up.ok) return up;

@@ -26,7 +26,7 @@ try {
  await assert.rejects(validateRegistry(registry({...entry,source:{type:'local',path:'plugins/../other'}}),root));
  await assert.rejects(validateRegistry(registry({...entry,capabilities:['exec']}),root));
  await assert.rejects(validateRegistry(registry({...entry,status:'approved'}),root));
- await symlink(tmpdir(),join(root,'plugins','escape'));
+ await symlink(tmpdir(),join(root,'plugins','escape'), process.platform === 'win32' ? 'junction' : 'dir');
  await assert.rejects(validateRegistry(registry({...entry,source:{type:'local',path:'plugins/escape'}}),root));
  const external={...entry,source:{type:'github',repository:'https://github.com/user/repo',commit:'a'.repeat(40),path:'plugin'}};
  assert.equal(await validateRegistry(registry(external),root),1);
