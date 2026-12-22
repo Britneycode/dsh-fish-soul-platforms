@@ -1,0 +1,97 @@
+name: Release Plugins
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'plugins/*/package.json'
+      - 'registry.json'
+      - '.github/workflows/release-plugins.yml'
+  workflow_dispatch:
+concurrency:
+  group: release-plugins
+  cancel-in-progress: false
+permissions:
+  contents: write
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: npm test
+      - name: Publish updated local plugins to npm and GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          node --input-type=module <<'EOF'
+          import { execFileSync } from 'node:child_process';
+          import { readFileSync } from 'node:fs';
+          import { resolve } from 'node:path';
+
+          const registry = JSON.parse(readFileSync('registry.json', 'utf8'));
+          const items = (registry.plugins ?? []).filter(
+            (p) => p.source?.type === 'local' && p.install?.npm && p.install?.version
+          );
+          if (items.length === 0) {
+            console.log('No local publishable plugins found.');
+            process.exit(0);
+          }
+
+          const hasTag = (tag) => {
+            try {
+              execFileSync('git', ['rev-parse', '-q', '--verify', `refs/tags/${tag}`], { stdio: 'ignore' });
+              return true;
+            } catch {
+              return false;
+            }
+          };
+
+          for (const item of items) {
+            const { npm, version } = item.install;
+            const dir = resolve(item.source.path);
+            const url = `https://registry.npmjs.org/${encodeURIComponent(npm)}/${encodeURIComponent(version)}?check=${process.env.RUN_ID}`;
+            const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+            if (res.status === 200) {
+              console.log(`skip ${npm}@${version}: already on npm`);
+              continue;
+            }
+            if (res.status !== 404) {
+              throw new Error(`npm lookup failed for ${npm}@${version}: HTTP ${res.status}`);
+            }
+
+            console.log(`publishing ${npm}@${version} from ${item.source.path}`);
+            execFileSync('npm', ['publish', '--provenance', '--access', 'public'], {
+              cwd: dir,
+              stdio: 'inherit',
+            });
+
+            const tag = `${npm}@${version}`;
+            if (!hasTag(tag)) {
+              execFileSync('git', ['tag', tag], { stdio: 'inherit' });
+              execFileSync('git', ['push', 'origin', `refs/tags/${tag}`], { stdio: 'inherit' });
+              execFileSync(
+                'gh',
+                [
+                  'release',
+                  'create',
+                  tag,
+                  '--title',
+                  `${item.name} (${tag})`,
+                  '--notes',
+                  `Published \`${tag}\` to npm from \`${item.source.path}\`.`,
+                ],
+                { stdio: 'inherit' }
+              );
+            }
+          }
+          EOF

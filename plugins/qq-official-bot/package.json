@@ -1,7 +1,7 @@
 {
   "name": "dsh-fish-qq-official-bot",
-  "version": "0.0.0-experimental",
-  "private": true,
+  "version": "0.1.0",
+  "description": "QQ 官方机器人（QQ 开放平台 WebSocket Gateway）可选平台插件，适用于 dsh-fish-soul（鱼）",
   "type": "module",
   "main": "./index.mjs",
   "files": [
@@ -13,6 +13,25 @@
     "cordis.patch.yml",
     "README.md"
   ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Britneycode/dsh-fish-soul-platforms.git",
+    "directory": "plugins/qq-official-bot"
+  },
+  "homepage": "https://github.com/Britneycode/dsh-fish-soul-platforms/tree/main/plugins/qq-official-bot#readme",
+  "bugs": {
+    "url": "https://github.com/Britneycode/dsh-fish-soul-platforms/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "dsh",
+    "dsh-fish-soul",
+    "qq-bot"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=22.5.0"
   },

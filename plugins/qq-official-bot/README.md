@@ -20,9 +20,14 @@
 
 需要 Node.js 22.5+ 以及包含外置平台桥接（`Symbol.for('dsh-fish-soul.platform-bridge.v1')`）版本的 `dsh-fish-soul`。
 
+- **DSH 桌面端（推荐）**：打开鱼的设置页「平台 → 插件目录」，找到「QQ 官方机器人」点击「安装」（确认后由宿主 `pluginManager` 从 npm 安装 `dsh-fish-qq-official-bot@0.1.0`）；也可在 DSH 自身的「设置 → 插件」中直接输入 `dsh-fish-qq-official-bot@0.1.0` 安装。
+- **DSH Web / CLI**：
+
 ```sh
-dsh plugin --profile desktop add link:/绝对路径/dsh-fish-soul-platforms/plugins/qq-official-bot
+dsh plugin --profile web add dsh-fish-qq-official-bot@0.1.0
 ```
+
+- **本地源码调试**：官方桌面端运行期间拒绝 `dsh plugin --profile desktop`；如需挂本地源码目录，请使用独立的 `web` profile（`dsh plugin --profile web add link:/绝对路径/dsh-fish-soul-platforms/plugins/qq-official-bot`），或在完全退出桌面端后再修改 desktop profile。
 
 1. 前往 QQ 开放平台创建机器人，获取 `AppID` 与 `ClientSecret`（如后台启用 IP 白名单，需填入本机公网出口 IP）。
 2. 启动 DSH，打开鱼的设置页「平台 → 插件目录」，在「已安装的平台插件 → QQ 官方机器人」中填写 `AppID`、`ClientSecret` 并开启开关后保存。
