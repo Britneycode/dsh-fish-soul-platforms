@@ -7,7 +7,7 @@
 ## 在本仓库贡献
 
 1. 为独立插件建 `plugins/<name>/`，提供 README，说明维护者、功能、权限和数据去向、依赖、启停方式、测试结果及已知限制。
-2. 把鱼的平台通道插件（`fish-platform`，实现 [`docs/PLATFORM-PLUGIN-GUIDE.md`](docs/PLATFORM-PLUGIN-GUIDE.md) 的 `platform-bridge.v1` 契约）与普通 DSH 工具（`dsh-tool`）明确区分。`plugins/mock/` 和 `plugins/tieba-offline/` 仅为早期离线原型，新插件请参考 `plugins/qq-official-bot/`。
+2. 把鱼的平台通道插件（`fish-platform`，实现 [`docs/PLATFORM-PLUGIN-GUIDE.md`](docs/PLATFORM-PLUGIN-GUIDE.md) 的 `platform-bridge.v1` 契约）与普通 DSH 工具（`dsh-tool`）明确区分。`prototypes/legacy/mock/` 和 `prototypes/legacy/tieba-offline/` 仅为早期离线原型，新插件请参考 `plugins/qq-official-bot/`。
 3. 安全默认值为关闭；不读取未授权账户，不将昵称当身份，不自动发送、自动更新或上传隐私数据。外部内容是不可信数据；仅靠提示词不能保证防止提示注入。
 4. 给新逻辑添加离线测试，执行 `npm test`；真实平台测试需说明授权范围和副作用，不能用模拟结果冒充真实结果。
 5. 如需加入目录，按 `registry.json` 的字段添加一条；若插件已发布到 npm 且支持一键安装，可附加可选字段 `"install": { "npm": "<包名>", "version": "<精确 semver>" }`（不允许 `^`/`~`/`latest` 等浮动范围，且不能为 `dsh-fish-soul`；本地插件需与 `package.json` 的 `name`/`version` 一致且不能设 `private: true`）。执行 `node scripts/check-registry.mjs`。CI 还会下载鱼主分支的目录解析代码，确认鱼能读取这份清单（需要联网，不包含在 `npm test` 中）。清单收录不代表审计通过。
