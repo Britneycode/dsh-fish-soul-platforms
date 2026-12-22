@@ -1,6 +1,8 @@
-# 贴吧离线模拟插件
+# 贴吧离线模拟插件（历史离线原型）
 
-这是把 `prototypes/tieba` 的虚构 Python 子进程接到鱼的平台插件接口的**离线测试样例**，不是实际贴吧插件。它不连接贴吧、不读取凭据、不依赖 aiotieba，也不发送真实消息；不保证示例字段与贴吧真实事件一致。
+> **注意：这是早期的离线原型接口样例，不是当前生产用的 `platform-bridge.v1` 接入方式，也不是实际贴吧插件。** 开发真实平台插件请阅读 [`docs/PLATFORM-PLUGIN-GUIDE.md`](../../docs/PLATFORM-PLUGIN-GUIDE.md)，生产参考实现见 [`plugins/qq-official-bot/README.md`](../qq-official-bot/README.md)。
+
+这是把 `prototypes/tieba` 的虚构 Python 子进程接到早期实验接口的**离线测试样例**，不连接贴吧、不读取凭据、不依赖 aiotieba，也不发送真实消息；不保证示例字段与贴吧真实事件一致。
 
 仅用于本地开发：账号固定为 `fixture-bot`，允许的模拟对方是 `alice`、`bob`，平台标识固定为 `mock-tieba`。测试驱动使用 `injectFixture(event)` 提供合成事件，通过 `sent` 查看成功的模拟回复；`failNextFixtureSend` 只用于模拟失败。插件启停和 `sendText` 符合鱼的实验接口，真实平台接入尚未开放。
 
