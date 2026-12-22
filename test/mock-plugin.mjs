@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { apiVersion, createPlugin } from '../plugins/mock/index.mjs';
+import { apiVersion, createPlugin } from '../prototypes/legacy/mock/index.mjs';
 assert.equal(apiVersion, 1);
 const plugin = createPlugin();
 assert.equal(await plugin.inject({ text: 'before' }), false);

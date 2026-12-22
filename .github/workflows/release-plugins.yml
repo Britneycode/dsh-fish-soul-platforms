@@ -15,23 +15,25 @@ permissions:
   id-token: write
 jobs:
   publish:
+    environment: npm-plugins-publish
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
           registry-url: 'https://registry.npmjs.org'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.13'
       - run: npm test
-      - name: Publish updated local plugins to npm and GitHub Releases
+      - name: Publish updated local plugins to npm and verify four-ring alignment
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          TARGET_SHA: ${{ github.sha }}
         run: |
           node --input-type=module <<'EOF'
           import { execFileSync } from 'node:child_process';
@@ -47,6 +49,7 @@ jobs:
             process.exit(0);
           }
 
+          const tagFor = (npm, version) => `${npm.replace(/^@/, '').replace('/', '--')}@${version}`;
           const hasTag = (tag) => {
             try {
               execFileSync('git', ['rev-parse', '-q', '--verify', `refs/tags/${tag}`], { stdio: 'ignore' });
@@ -55,30 +58,53 @@ jobs:
               return false;
             }
           };
+          const hasRelease = (tag) => {
+            try {
+              execFileSync('gh', ['release', 'view', tag], { stdio: 'ignore' });
+              return true;
+            } catch {
+              return false;
+            }
+          };
+          const lookupNpmVersion = async (npm, version) => {
+            // Query packument root so scoped packages (@scope/pkg) resolve reliably.
+            const res = await fetch(`https://registry.npmjs.org/${npm}?check=${process.env.RUN_ID}`, { signal: AbortSignal.timeout(20_000) });
+            if (res.status === 404) return null;
+            if (!res.ok) throw new Error(`npm lookup failed for ${npm}@${version}: HTTP ${res.status}`);
+            const doc = await res.json();
+            return doc?.versions?.[version] ?? null;
+          };
 
+          const headSha = process.env.TARGET_SHA || execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
           for (const item of items) {
             const { npm, version } = item.install;
             const dir = resolve(item.source.path);
-            const url = `https://registry.npmjs.org/${encodeURIComponent(npm)}/${encodeURIComponent(version)}?check=${process.env.RUN_ID}`;
-            const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-            if (res.status === 200) {
-              console.log(`skip ${npm}@${version}: already on npm`);
-              continue;
+            const tag = tagFor(npm, version);
+            let meta = await lookupNpmVersion(npm, version);
+            if (!meta) {
+              console.log(`publishing ${npm}@${version} from ${item.source.path}`);
+              execFileSync('npm', ['publish', '--provenance', '--access', 'public'], {
+                cwd: dir,
+                stdio: 'inherit',
+              });
+              // Poll registry propagation for gitHead verification
+              for (let i = 0; i < 12; i++) {
+                meta = await lookupNpmVersion(npm, version);
+                if (meta) break;
+                await new Promise((r) => setTimeout(r, 5000));
+              }
+              if (!meta) throw new Error(`published ${npm}@${version} but registry metadata not yet visible`);
+            } else {
+              console.log(`found ${npm}@${version} on npm; verifying gitHead/tag/Release`);
             }
-            if (res.status !== 404) {
-              throw new Error(`npm lookup failed for ${npm}@${version}: HTTP ${res.status}`);
+            if (meta.gitHead && meta.gitHead !== headSha) {
+              throw new Error(`four-ring mismatch for ${npm}@${version}: npm gitHead=${meta.gitHead} !== HEAD=${headSha}`);
             }
-
-            console.log(`publishing ${npm}@${version} from ${item.source.path}`);
-            execFileSync('npm', ['publish', '--provenance', '--access', 'public'], {
-              cwd: dir,
-              stdio: 'inherit',
-            });
-
-            const tag = `${npm}@${version}`;
             if (!hasTag(tag)) {
-              execFileSync('git', ['tag', tag], { stdio: 'inherit' });
+              execFileSync('git', ['tag', tag, headSha], { stdio: 'inherit' });
               execFileSync('git', ['push', 'origin', `refs/tags/${tag}`], { stdio: 'inherit' });
+            }
+            if (!hasRelease(tag)) {
               execFileSync(
                 'gh',
                 [
@@ -88,7 +114,7 @@ jobs:
                   '--title',
                   `${item.name} (${tag})`,
                   '--notes',
-                  `Published \`${tag}\` to npm from \`${item.source.path}\`.`,
+                  `Published \`${tag}\` to npm from \`${item.source.path}\` at \`${headSha}\`.`,
                 ],
                 { stdio: 'inherit' }
               );

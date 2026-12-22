@@ -19,10 +19,10 @@
 
 | 内容 | 类型与状态 | 简介 |
 | --- | --- | --- |
-| [QQ 官方机器人（QQ 开放平台）](plugins/qq-official-bot/README.md) | 实验性 **鱼平台插件**（可选 npm 直装 `dsh-fish-qq-official-bot@0.1.0`） | 通过 QQ 开放平台 WebSocket Gateway 接入私聊 C2C、群 `@`、图片与可选 SILK 语音/主动开口 |
+| [QQ 官方机器人（QQ 开放平台）](plugins/qq-official-bot/README.md) | 实验性 **鱼平台插件**（npm 首次发布前暂不提供目录一键直装） | 通过 QQ 开放平台 WebSocket Gateway 接入私聊 C2C、群 `@`、图片与可选 SILK 语音/主动开口 |
 | [贴吧公开内容只读工具](plugins/tieba-public-read/README.md) | 实验性 **DSH 工具**，不是鱼的平台通道插件 | 匿名读取公开帖子摘要及指定帖子第一页正文 |
-| [模拟平台插件](plugins/mock/README.md) | 历史离线原型（旧接口） | 仅作本仓库旧版离线测试用，新插件请看 [平台插件开发指南](docs/PLATFORM-PLUGIN-GUIDE.md) |
-| [贴吧离线模拟插件](plugins/tieba-offline/README.md) | 历史离线原型（旧接口） | 测试构造的贴吧私信事件，不连接贴吧，新插件请看 [平台插件开发指南](docs/PLATFORM-PLUGIN-GUIDE.md) |
+| [模拟平台插件](prototypes/legacy/mock/README.md) | 历史离线原型（旧接口） | 仅作本仓库旧版离线测试用，新插件请看 [平台插件开发指南](docs/PLATFORM-PLUGIN-GUIDE.md) |
+| [贴吧离线模拟插件](prototypes/legacy/tieba-offline/README.md) | 历史离线原型（旧接口） | 测试构造的贴吧私信事件，不连接贴吧，新插件请看 [平台插件开发指南](docs/PLATFORM-PLUGIN-GUIDE.md) |
 | [贴吧私信原型与风险评估](prototypes/tieba/README.md) | 离线研究 | 验证模拟收发和恢复流程；不能用于真实账号 |
 
 各项目的功能、配置、验证情况和限制，以其文档为准。DSH 工具与鱼的平台通道插件是不同类型，不能相互替代。

@@ -1,5 +1,5 @@
 // Atomic 0600 configuration store for the QQ Official Bot plugin.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -91,25 +91,39 @@ export function defaultConfigFile(dataDir = '') {
 }
 
 export function createConfigStore({ filePath, initialConfig = {} } = {}) {
-	const target = filePath || defaultConfigFile();
+	let target = filePath || defaultConfigFile();
 	let current = normalizeConfig(initialConfig, DEFAULT_CONFIG);
-	if (existsSync(target)) {
-		try {
-			const loaded = JSON.parse(readFileSync(target, 'utf8').replace(/^\uFEFF/, ''));
-			current = normalizeConfig(loaded, current);
-		} catch { /* ignore corrupted file and keep safe defaults */ }
-	}
+	const loadFromDisk = () => {
+		if (existsSync(target)) {
+			try {
+				const loaded = JSON.parse(readFileSync(target, 'utf8').replace(/^\uFEFF/, ''));
+				current = normalizeConfig(loaded, current);
+			} catch { /* ignore corrupted file and keep safe defaults */ }
+		}
+	};
+	loadFromDisk();
 	return {
-		filePath: target,
+		get filePath() { return target; },
+		repoint(nextPath) {
+			if (!nextPath || nextPath === target) return;
+			target = nextPath;
+			loadFromDisk();
+		},
 		get: () => current,
 		view: () => toConfigView(current),
 		update(patch) {
-			current = normalizeConfig(patch, current);
+			const next = normalizeConfig(patch, current);
 			mkdirSync(dirname(target), { recursive: true });
 			const tmp = `${target}.tmp.${process.pid}.${Date.now()}`;
-			writeFileSync(tmp, JSON.stringify(current, null, 2), { encoding: 'utf8', mode: 0o600 });
-			renameSync(tmp, target);
-			return current;
+			try {
+				writeFileSync(tmp, JSON.stringify(next, null, 2), { encoding: 'utf8', mode: 0o600 });
+				renameSync(tmp, target);
+				current = next;
+				return current;
+			} catch (error) {
+				try { rmSync(tmp, { force: true }); } catch { /* ignore temp cleanup error */ }
+				throw error;
+			}
 		}
 	};
 }

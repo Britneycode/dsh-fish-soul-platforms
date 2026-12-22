@@ -10,11 +10,11 @@ export function validate({ mode, query } = {}) {
  if (typeof query !== 'string') throw new TypeError('请输入吧名或帖子数字 ID。');
  query = query.trim();
  if (mode === 'threads' && [...query].length >= 1 && [...query].length <= 30 && !/[\x00-\x1f\x7f]/u.test(query)) return { mode, query };
- if (mode === 'post' && /^[1-9][0-9]{0,19}$/u.test(query)) return { mode, query };
+ if (mode === 'post' && /^[1-9][0-9]{0,18}$/u.test(query) && BigInt(query) <= 9223372036854775807n) return { mode, query };
  throw new TypeError('请输入有效吧名或帖子数字 ID。');
 }
 
-export function createReader({ python = 'python3', run = runFile, now = Date.now } = {}) {
+export function createReader({ python = process.platform === 'win32' ? 'python' : 'python3', run = runFile, now = Date.now } = {}) {
  let running = false;
  let calls = [];
  return async (args) => {

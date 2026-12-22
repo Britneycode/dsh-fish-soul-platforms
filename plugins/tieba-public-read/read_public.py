@@ -16,7 +16,7 @@ def request(args):
         if not 1 <= len(query) <= 30 or any(ord(c) < 32 or ord(c) == 127 for c in query):
             raise ValueError("invalid forum")
     elif mode == "post":
-        if not re.fullmatch(r"[1-9][0-9]{0,19}", query):
+        if not re.fullmatch(r"[1-9][0-9]{0,18}", query) or int(query) > 9223372036854775807:
             raise ValueError("invalid thread id")
     else:
         raise ValueError("invalid mode")
@@ -35,7 +35,7 @@ async def read(args):
             items = [{"id": str(t.tid), "title": str(t.title or "")[:200],
                       "summary": str(t.text or "")[:500],
                       "url": "https://tieba.baidu.com/p/" + str(t.tid)}
-                     for t in list(result)[:5] if str(t.tid).isdecimal()]
+                     for t in list(result)[:5] if str(t.tid).isascii() and str(t.tid).isdecimal()]
         else:
             result = await client.get_posts(int(query), pn=1, rn=5)
             if result.err:

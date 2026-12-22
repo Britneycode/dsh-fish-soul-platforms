@@ -9,13 +9,14 @@ const validId = (v) => typeof v === 'string' && v.length > 0 && v.length <= MAX_
 const targetKey = (e) => JSON.stringify([e.accountId, e.userId, e.conversationId]);
 const messageKey = (e) => JSON.stringify([e.accountId, e.conversationId, e.messageId]);
 
-export async function startFixture({ accountId, allowList, onMessage, timeoutMs = 1500 }) {
+export async function startFixture({ accountId, allowList, onMessage, timeoutMs = 5000 }) {
 	if (!validId(accountId) || !Array.isArray(allowList) || !allowList.every(validId) || typeof onMessage !== 'function') throw new Error('invalid configuration');
 	const allowed = new Set(allowList);
 	const targets = new Set();
 	const seen = new Set();
 	const pending = new Map();
-	const child = spawn('python3', ['-u', fileURLToPath(new URL('./mock-sidecar.py', import.meta.url))], { stdio: ['pipe', 'pipe', 'ignore'] });
+	const py = process.platform === 'win32' ? 'python' : 'python3';
+	const child = spawn(py, ['-u', fileURLToPath(new URL('./mock-sidecar.py', import.meta.url))], { stdio: ['pipe', 'pipe', 'ignore'] });
 	let closed = false;
 	let buffer = '';
 	let seq = 0;

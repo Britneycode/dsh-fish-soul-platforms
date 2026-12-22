@@ -1,11 +1,12 @@
 // Offline unit and contract tests for plugins/qq-official-bot (no live QQ Open Platform requests).
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TokenManager, QqBotGatewayWs, GROUP_AND_C2C_INTENT, apiBaseFor } from '../plugins/qq-official-bot/gateway-ws.mjs';
 import { QqBotRestApi } from '../plugins/qq-official-bot/rest-api.mjs';
 import { createConfigStore, maskSecret } from '../plugins/qq-official-bot/config-store.mjs';
+import { isAllowedBinaryPath, probeVoiceToolchain, invalidateToolchainCache } from '../plugins/qq-official-bot/voice-silk.mjs';
 import { BRIDGE_SYMBOL, PENDING_SYMBOL, createQqOfficialBotAdapter, apply } from '../plugins/qq-official-bot/index.mjs';
 
 const tmp = mkdtempSync(join(tmpdir(), 'qqbot-test-'));
@@ -106,7 +107,7 @@ try {
 			return new Response(JSON.stringify({ id: 'out-1' }), { status: 200 });
 		}
 	});
-	rest.noteInboundMsg('MSG_A', restNow);
+	rest.noteInboundMsg('MSG_A', restNow, { chatType: 'private', targetId: 'U1' });
 	for (let i = 1; i <= 4; i++) {
 		const r = await rest.sendMessage({ chatType: 'private', targetId: 'U1', content: `r${i}`, replyMsgId: 'MSG_A', proactive: false });
 		assert.equal(r.ok, true);
@@ -115,7 +116,7 @@ try {
 	const fifth = await rest.sendMessage({ chatType: 'private', targetId: 'U1', content: 'r5', replyMsgId: 'MSG_A', proactive: false });
 	assert.equal(fifth.ok, false, '5th passive reply rejected when proactive=false');
 
-	rest.noteInboundMsg('MSG_EXP', restNow);
+	rest.noteInboundMsg('MSG_EXP', restNow, { chatType: 'group', targetId: 'G1' });
 	restNow += 61 * 60_000;
 	const expired = await rest.sendMessage({ chatType: 'group', targetId: 'G1', content: 'late', replyMsgId: 'MSG_EXP', proactive: false });
 	assert.equal(expired.ok, false, 'expired passive window rejected');
@@ -168,9 +169,19 @@ try {
 	await adapter.runAction('set_master', { id: 'M2' });
 	assert.equal(adapter.isMasterChannel('ext:qqbot:private:M2'), true);
 
-	// Voice fallback when encoder missing
-	const fallbackRes = await adapter.send({
+	// Cross-target passive reuse: M2 must NOT reuse M1's msgId 'e1'
+	const crossTarget = await adapter.send({
 		chatType: 'private', targetId: 'M2',
+		items: [{ text: 'hijack' }],
+		replyContext: { msgId: 'e1' }, proactive: false
+	});
+	// Because passive key is scoped by (chatType, targetId, msgId), M2 starts fresh at seq 1 instead of consuming M1's window
+	assert.equal(crossTarget.ok, true);
+	assert.equal(adapter._internals.rest.passive.get('private:M1:e1')?.seq, 0, 'M2 send must not consume M1 passive seq');
+
+	// Voice fallback when encoder missing (send to M1 who owns msgId 'e1')
+	const fallbackRes = await adapter.send({
+		chatType: 'private', targetId: 'M1',
 		items: [{ voiceBytes: Buffer.from('tts'), voiceText: '早安' }],
 		replyContext: { msgId: 'e1' }, proactive: false
 	});
@@ -183,7 +194,7 @@ try {
 	// Voice upload succeeds (file_type: 3) when encoder ready
 	silkReady = true;
 	const voiceRes = await adapter.send({
-		chatType: 'private', targetId: 'M2',
+		chatType: 'private', targetId: 'M1',
 		items: [{ voiceBytes: Buffer.from('tts'), voiceText: '晚安' }],
 		replyContext: { msgId: 'e1' }, proactive: false
 	});
@@ -218,6 +229,125 @@ try {
 		if (prevPending === undefined) delete globalThis[PENDING_SYMBOL]; else globalThis[PENDING_SYMBOL] = prevPending;
 	}
 	console.log('✓ 6. apply() pending-queue and live-bridge registration/cleanup');
+
+	// 7. Security regressions (Batch B)
+	// 7a. Arbitrary executable path rejected; only ffmpeg/silk_v3_encoder basenames accepted
+	const evilBin = join(tmp, 'evil.exe');
+	const validFf = join(tmp, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+	writeFileSync(evilBin, 'not-ffmpeg');
+	writeFileSync(validFf, 'fake-ffmpeg');
+	assert.equal(isAllowedBinaryPath(evilBin, new Set(['ffmpeg', 'ffmpeg.exe'])), false);
+	assert.equal(isAllowedBinaryPath(validFf, new Set(['ffmpeg', 'ffmpeg.exe'])), true);
+	assert.equal(isAllowedBinaryPath('ffmpeg.exe', new Set(['ffmpeg', 'ffmpeg.exe'])), false, 'relative path rejected');
+	invalidateToolchainCache();
+	let execCount = 0;
+	const tc1 = await probeVoiceToolchain({ ffmpegPath: evilBin, silkEncoderPath: evilBin, runExec: async () => { execCount++; throw new Error('missing'); } });
+	assert.equal(tc1.ffmpeg, null);
+	assert.equal(tc1.silk, null);
+	assert.match(tc1.label, /安全校验/);
+	const tc2 = await probeVoiceToolchain({ ffmpegPath: evilBin, silkEncoderPath: evilBin, runExec: async () => { execCount++; throw new Error('missing'); } });
+	assert.equal(tc2, tc1, 'probeVoiceToolchain result is cached');
+	assert.equal(execCount, 0, 'rejected custom path does not spawn subprocess');
+
+	// 7b. Unauthorized strangers cannot evict legitimate passive window; audio attachments never raw-fetch
+	const audioFetches = [];
+	const secAdapter = createQqOfficialBotAdapter({
+		filePath: join(tmp, 'sec-adapter.json'),
+		initialConfig: { enabled: true, appId: 'a1', clientSecret: 's1', masterOpenId: 'MASTER_1', ffmpegPath: validFf },
+		fetchImpl: async (url) => { audioFetches.push(url); return new Response('nope', { status: 200 }); },
+		WebSocketImpl: FakeWs,
+		probeToolchain: async () => ({ ffmpeg: validFf, silk: null, ready: false, label: 'ok' })
+	});
+	const receivedMsgs = [];
+	const logs = [];
+	secAdapter.attachBridge({
+		onMessage: async (msg) => { receivedMsgs.push(msg); if (msg.text === 'boom') throw new Error('bridge crash'); return true; },
+		log: (lvl, msg) => logs.push({ lvl, msg })
+	});
+	await secAdapter._internals.handleGatewayEvent('C2C_MESSAGE_CREATE', {
+		id: 'M_LEGIT', content: 'hi', author: { user_openid: 'MASTER_1' },
+		attachments: [
+			{ content_type: 'audio/silk', url: 'http://127.0.0.1:9/internal.silk' },
+			{ content_type: 'audio/silk', url: 'file:///etc/passwd' }
+		]
+	});
+	assert.equal(audioFetches.filter((u) => u.includes('127.0.0.1') || u.includes('internal.silk')).length, 0, 'plugin must never raw-fetch inbound audio URLs');
+	assert.equal(receivedMsgs[0].records.length, 1, 'non-http(s) attachment URL filtered out');
+	for (let i = 0; i < 600; i++) {
+		await secAdapter._internals.handleGatewayEvent('C2C_MESSAGE_CREATE', { id: `SPAM_${i}`, content: 'spam', author: { user_openid: `BAD_${i}` } });
+	}
+	assert.equal(secAdapter._internals.rest.passive.has('private:MASTER_1:M_LEGIT'), true, 'strangers must not evict master passive window');
+	secAdapter.detachBridge();
+
+	// 7c. TokenManager invalidates on clientSecret change & coalesces concurrent requests & 401 invalidates cache
+	let secret = 'sec-A';
+	let tmCalls = 0;
+	const tm = new TokenManager({
+		getConfig: () => ({ appId: '1001', clientSecret: secret }),
+		fetchImpl: async () => {
+			tmCalls++;
+			return new Response(JSON.stringify({ access_token: `tok-${tmCalls}`, expires_in: 7200 }), { status: 200 });
+		}
+	});
+	const [p1, p2] = await Promise.all([tm.getToken(), tm.getToken()]);
+	assert.equal(p1, p2);
+	assert.equal(tmCalls, 1, 'concurrent getToken coalesced');
+	secret = 'sec-B';
+	assert.equal(await tm.getToken(), 'tok-2', 'secret change invalidates cached token');
+
+	let invalidated = 0;
+	const rest401 = new QqBotRestApi({
+		getConfig: () => ({ sandbox: false }),
+		tokenManager: { getToken: async () => 'stale-tok', invalidate: () => { invalidated++; } },
+		fetchImpl: async () => new Response(JSON.stringify({ message: 'unauthorized' }), { status: 401 })
+	});
+	const r401 = await rest401.sendMessage({ chatType: 'private', targetId: 'U1', content: 'hi', proactive: true });
+	assert.equal(r401.ok, false);
+	assert.equal(invalidated, 1, 'HTTP 401 invalidates token cache');
+
+	// 7d. REST uploadMedia caps at 10MB
+	const tooBig = await rest401.uploadMedia({ chatType: 'private', targetId: 'U1', fileType: 1, bytes: Buffer.alloc(10 * 1024 * 1024 + 1) });
+	assert.equal(tooBig.ok, false);
+	assert.match(tooBig.error, /10MB/);
+
+	// 7e. fetchGatewayUrl rejects non-qq.com host & WS op:9 invalidates token & restart cancels stale connect
+	let wsInvalidated = 0;
+	const badWs = new QqBotGatewayWs({
+		getConfig: () => ({ enabled: true, sandbox: false }),
+		tokenManager: { getToken: async () => 't', invalidate: () => { wsInvalidated++; } },
+		WebSocketImpl: FakeWs,
+		fetchImpl: async () => new Response(JSON.stringify({ url: 'wss://evil.example.com/ws' }), { status: 200 })
+	});
+	await assert.rejects(() => badWs.fetchGatewayUrl('t'), /qq\.com/);
+	const staleWs = new FakeWs('wss://api.sgroup.qq.com/ws');
+	badWs.ws = staleWs;
+	badWs.handlePayload(JSON.stringify({ op: 9, d: false }), 't', staleWs);
+	assert.equal(wsInvalidated, 1, 'op:9 invalidates token');
+
+	// 7f. attachBridge({ dataDir }) honors host dataDir when filePath omitted
+	const hostDir = join(tmp, 'host-data');
+	const dpAdapter = createQqOfficialBotAdapter({ initialConfig: { enabled: false }, WebSocketImpl: FakeWs });
+	dpAdapter.attachBridge({ dataDir: () => hostDir, onMessage: async () => true, log: () => {} });
+	await dpAdapter.saveConfig({ appId: 'FROM_HOST_DIR' });
+	assert.equal(JSON.parse(readFileSync(join(hostDir, 'qqbot-config.json'), 'utf8')).appId, 'FROM_HOST_DIR');
+	dpAdapter.detachBridge();
+
+	// 7g. Async rejection in onMessage is caught by ws onEvent wrapper (no unhandledRejection)
+	const errAdapter = createQqOfficialBotAdapter({
+		filePath: join(tmp, 'err-adapter.json'),
+		initialConfig: { enabled: true, masterOpenId: 'M1' },
+		WebSocketImpl: FakeWs
+	});
+	const errLogs = [];
+	errAdapter.attachBridge({ onMessage: async () => { throw new Error('async boom'); }, log: (l, m) => errLogs.push({ l, m }) });
+	const fakeSocket = new FakeWs('wss://api.sgroup.qq.com/ws');
+	errAdapter._internals.ws.ws = fakeSocket;
+	errAdapter._internals.ws.handlePayload(JSON.stringify({ op: 0, s: 1, t: 'C2C_MESSAGE_CREATE', d: { id: 'e_boom', content: 'hi', author: { user_openid: 'M1' } } }), 't', fakeSocket);
+	await new Promise((r) => setTimeout(r, 20));
+	assert.ok(errLogs.some((x) => x.l === 'error' && x.m.includes('async boom')), 'async onMessage rejection must be caught and logged');
+	errAdapter.detachBridge();
+
+	console.log('✓ 7. Batch B security & reliability regressions');
 } finally {
 	rmSync(tmp, { recursive: true, force: true });
 }

@@ -17,11 +17,18 @@ export class TokenManager {
 		this.token = '';
 		this.expiresAt = 0;
 		this.appId = '';
+		this.clientSecret = '';
+		this.inFlight = null;
+		this.inFlightKey = '';
+		this.tokenGen = 0;
 	}
 
 	invalidate() {
+		this.tokenGen += 1;
 		this.token = '';
 		this.expiresAt = 0;
+		this.inFlight = null;
+		this.inFlightKey = '';
 	}
 
 	async getToken({ force = false } = {}) {
@@ -29,24 +36,47 @@ export class TokenManager {
 		const appId = String(cfg?.appId ?? '').trim();
 		const clientSecret = String(cfg?.clientSecret ?? '').trim();
 		if (!appId || !clientSecret) throw new Error('尚未配置 AppID 或 ClientSecret');
-		if (!force && this.token && this.appId === appId && this.now() < this.expiresAt - 60_000) {
+		const key = `${appId}\0${clientSecret}`;
+		if (this.token && (this.appId !== appId || this.clientSecret !== clientSecret)) {
+			this.invalidate();
+		}
+		if (!force && this.token && this.appId === appId && this.clientSecret === clientSecret && this.now() < this.expiresAt - 60_000) {
 			return this.token;
 		}
-		const res = await this.fetchImpl(TOKEN_URL, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ appId, clientSecret }),
-			signal: AbortSignal.timeout(15_000)
-		});
-		if (!res.ok) throw new Error(`获取 AccessToken 失败（HTTP ${res.status}）`);
-		const data = await res.json();
-		const accessToken = String(data?.access_token ?? '').trim();
-		const expiresIn = Number(data?.expires_in ?? 0);
-		if (!accessToken) throw new Error(`获取 AccessToken 失败：${data?.message || '响应缺少 access_token'}`);
-		this.token = accessToken;
-		this.appId = appId;
-		this.expiresAt = this.now() + (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn * 1000 : 7200_000);
-		return accessToken;
+		if (!force && this.inFlight && this.inFlightKey === key) return await this.inFlight;
+		if (this.inFlight && this.inFlightKey !== key) this.invalidate();
+		const gen = this.tokenGen;
+		const reqPromise = (async () => {
+			const res = await this.fetchImpl(TOKEN_URL, {
+				method: 'POST',
+				redirect: 'error',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ appId, clientSecret }),
+				signal: AbortSignal.timeout(15_000)
+			});
+			if (!res.ok) throw new Error(`获取 AccessToken 失败（HTTP ${res.status}）`);
+			const data = await res.json();
+			const accessToken = String(data?.access_token ?? '').trim();
+			const expiresIn = Number(data?.expires_in ?? 0);
+			if (!accessToken) throw new Error(`获取 AccessToken 失败：${data?.message || '响应缺少 access_token'}`);
+			if (this.tokenGen === gen) {
+				this.token = accessToken;
+				this.appId = appId;
+				this.clientSecret = clientSecret;
+				this.expiresAt = this.now() + (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn * 1000 : 7200_000);
+			}
+			return accessToken;
+		})();
+		this.inFlight = reqPromise;
+		this.inFlightKey = key;
+		try {
+			return await reqPromise;
+		} finally {
+			if (this.inFlight === reqPromise) {
+				this.inFlight = null;
+				this.inFlightKey = '';
+			}
+		}
 	}
 }
 
@@ -70,6 +100,8 @@ export class QqBotGatewayWs {
 		this.lastSeq = null;
 		this.heartbeatTimer = null;
 		this.reconnectTimer = null;
+		this.connectGen = 0;
+		this.awaitingAck = false;
 	}
 
 	status() {
@@ -89,6 +121,7 @@ export class QqBotGatewayWs {
 
 	stop() {
 		this.stopped = true;
+		this.connectGen += 1;
 		this.clearTimers();
 		this.closeSocket();
 	}
@@ -127,18 +160,25 @@ export class QqBotGatewayWs {
 		const base = apiBaseFor(this.getConfig().sandbox);
 		const res = await this.fetchImpl(`${base}/gateway`, {
 			method: 'GET',
+			redirect: 'error',
 			headers: { Authorization: `QQBot ${token}` },
 			signal: AbortSignal.timeout(15_000)
 		});
+		if (res.status === 401) this.tokenManager.invalidate?.();
 		if (!res.ok) throw new Error(`获取 Gateway 地址失败（HTTP ${res.status}）`);
 		const data = await res.json();
-		const url = String(data?.url ?? '').trim();
-		if (!/^wss:\/\//i.test(url)) throw new Error('Gateway 响应缺少有效 wss:// 地址');
-		return url;
+		const rawUrl = String(data?.url ?? '').trim();
+		let parsed;
+		try { parsed = new URL(rawUrl); } catch { throw new Error('Gateway 响应缺少有效 wss:// 地址'); }
+		if (parsed.protocol !== 'wss:' || !(parsed.hostname === 'qq.com' || parsed.hostname.endsWith('.qq.com'))) {
+			throw new Error('Gateway 响应地址不在允许的 *.qq.com 域名内');
+		}
+		return parsed.toString();
 	}
 
 	async connect() {
 		if (this.stopped) return;
+		const gen = ++this.connectGen;
 		if (typeof this.WebSocketImpl !== 'function') {
 			this.lastError = '当前 Node 缺少内置 WebSocket（需要 Node 22+）';
 			return;
@@ -147,14 +187,17 @@ export class QqBotGatewayWs {
 		let url;
 		try {
 			token = await this.tokenManager.getToken();
+			if (this.stopped || gen !== this.connectGen) return;
 			url = await this.fetchGatewayUrl(token);
 		} catch (error) {
+			if (this.stopped || gen !== this.connectGen) return;
 			this.lastError = String(error instanceof Error ? error.message : error);
 			this.log('warn', `[qq-official-bot] ${this.lastError}`);
 			this.scheduleReconnect();
 			return;
 		}
-		if (this.stopped) return;
+		if (this.stopped || gen !== this.connectGen) return;
+		this.closeSocket();
 		let ws;
 		try {
 			ws = new this.WebSocketImpl(url);
@@ -193,9 +236,17 @@ export class QqBotGatewayWs {
 
 	startHeartbeat(ws, intervalMs) {
 		if (this.heartbeatTimer !== null) clearInterval(this.heartbeatTimer);
+		this.awaitingAck = false;
 		const ms = Math.max(5000, Number(intervalMs) || 30_000);
 		this.heartbeatTimer = setInterval(() => {
 			if (this.ws !== ws) return;
+			if (this.awaitingAck) {
+				this.lastError = '心跳 ACK 超时，正在重连';
+				this.closeSocket();
+				this.scheduleReconnect();
+				return;
+			}
+			this.awaitingAck = true;
 			this.sendJson(ws, { op: 1, d: this.lastSeq });
 		}, ms);
 		this.heartbeatTimer.unref?.();
@@ -224,9 +275,10 @@ export class QqBotGatewayWs {
 			}
 			return;
 		}
-		if (op === 11) return; // Heartbeat ACK
+		if (op === 11) { this.awaitingAck = false; return; } // Heartbeat ACK
 		if (op === 7) { this.closeSocket(); this.scheduleReconnect(); return; }
 		if (op === 9) {
+			this.tokenManager.invalidate?.();
 			this.sessionId = '';
 			this.lastSeq = null;
 			this.closeSocket();

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { apiVersion, createPlugin } from '../plugins/tieba-offline/index.mjs';
+import { apiVersion, createPlugin } from '../prototypes/legacy/tieba-offline/index.mjs';
 assert.equal(apiVersion, 1);
 const plugin = createPlugin();
 const event = (userId, id, patch = {}) => ({ kind:'private-text', live:true, accountId:'fixture-bot', userId, conversationId:`c-${userId}`, messageId:id, text:'你好', timeMs:Date.now(), fromSelf:false, ...patch });

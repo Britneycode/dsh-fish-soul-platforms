@@ -19,7 +19,7 @@
 | `fish-platform` | **聊天平台通道插件**：把消息收发接进鱼的人格、按人记忆、群聊与主动开口闭环 | 注册到 `Symbol.for('dsh-fish-soul.platform-bridge.v1')` | `plugins/qq-official-bot/` |
 | `dsh-tool` | **DSH 模型工具插件**：只给模型提供一个可调用工具，不收发平台消息 | 注册到宿主 DSH 工具服务 | `plugins/tieba-public-read/` |
 
-> **注意**：`plugins/mock/` 和 `plugins/tieba-offline/` 使用的是早期离线原型接口（`apiVersion = 1` + `createPlugin()`），**无法**接入当前版本的鱼；开发新平台请以本文档与 `plugins/qq-official-bot/` 为准。
+> **注意**：`prototypes/legacy/mock/` 和 `prototypes/legacy/tieba-offline/` 使用的是早期离线原型接口（`apiVersion = 1` + `createPlugin()`），**无法**接入当前版本的鱼；开发新平台请以本文档与 `plugins/qq-official-bot/` 为准。
 
 ---
 
@@ -239,9 +239,9 @@ export function createMyPlatformAdapter(initialConfig = {}) {
     getRecentPeers: () => recentPeers.slice(),
     async saveConfig(patch = {}) {
       if (typeof patch.enabled === 'boolean') cfg.enabled = patch.enabled;
-      if (typeof patch.apiToken === 'string' && patch.apiToken !== '') cfg.apiToken = patch.apiToken;
+      if (typeof patch.apiToken === 'string' && patch.apiToken.trim() !== '') cfg.apiToken = patch.apiToken.trim();
       if (typeof patch.masterId === 'string') cfg.masterId = patch.masterId.trim();
-      if (Array.isArray(patch.allowList)) cfg.allowList = patch.allowList.map(String).filter(Boolean);
+      if (Array.isArray(patch.allowList)) cfg.allowList = [...new Set(patch.allowList.map((x) => String(x ?? '').trim()).filter(Boolean))];
       return { ok: true };
     },
     async runAction(action, payload = {}) {
@@ -280,7 +280,8 @@ export function createMyPlatformAdapter(initialConfig = {}) {
       for (const item of items ?? []) {
         if (item?.text) {
           // TODO: call your platform's send-message HTTP/WS API here.
-          bridge?.log?.('info', `[my-platform] send to ${targetId}: ${item.text.slice(0, 40)}`);
+          // Do NOT log raw private message text (SECURITY.md).
+          bridge?.log?.('info', `[my-platform] send to ${targetId} (${String(item.text).length} chars)`);
         }
       }
       return { ok: true };
@@ -362,3 +363,6 @@ export function apply(ctx, config = {}) {
 - **凭据安全**：配置文件建议原子写入并设权限 `0600`；`getConfigView()`、日志和报错信息不得回显密钥或 Cookie。
 - **主动消息默认关**：`proactiveAllowed()` 默认返回 `false`，避免误触平台限额或骚扰用户。
 - **无沙箱声明**：在 README 中如实告知用户插件与 DSH/鱼同进程运行、无安全沙箱。
+- **附件严禁裸 `fetch`**：入站图片或音频 URL 只能以 `{ url }` 交给宿主 `ext-platform-gateway` 的 `safeDownload`（SSRF 与字节上限防护）；插件内禁止直接 `fetch(url)` 并 `arrayBuffer()`。
+- **禁止通过 Web 配置透传任意可执行文件路径**：调用外部工具（如 `ffmpeg`）须使用异步 `execFile`、绝对路径 + 常规文件校验 + 文件名白名单，禁止把未校验路径直传 `execFileSync`。
+- **先发包、后上架 `registry.json#install`**：首次发布须完成 npm 上架与四环对齐（`gitHead === HEAD`、tag、Release）后再合入 `install` 字段，禁止提前暴露 404 安装项。

@@ -1,28 +1,18 @@
-// Checks registry.json with the catalog parser on the fish host's main branch.
-// Needs network access, so it runs as a separate CI step rather than in npm test.
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+// Offline host-contract check for registry.json.
+// Never downloads or imports floating code from another repository branch in CI (PR #3 supply-chain fix).
+import { readFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { validateRegistry } from './check-registry.mjs';
 
-const HOST = 'https://raw.githubusercontent.com/Britneycode/dsh-fish-soul/main/lib/';
-const files = ['platform-catalog.js', 'bounded-response.js'];
-const dir = await mkdtemp(join(tmpdir(), 'fish-catalog-'));
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 try {
- for (const name of files) {
-  const res = await fetch(HOST + name, { signal: AbortSignal.timeout(15_000) });
-  if (!res.ok) throw new Error(`download ${name}: HTTP ${res.status}`);
-  await writeFile(join(dir, name), await res.text());
- }
- const { loadPlatformCatalog } = await import(pathToFileURL(join(dir, files[0])).href);
- const body = await readFile(new URL('../registry.json', import.meta.url));
- const expected = JSON.parse(body).plugins.length;
- const result = await loadPlatformCatalog(async () => new Response(body, { status: 200 }));
- if (!result.ok || result.plugins.length !== expected) throw new Error('registry.json is rejected by the fish host catalog parser');
- console.log(`host catalog: ${expected} entries accepted`);
+	const raw = await readFile(resolve(root, 'registry.json'));
+	if (raw.byteLength > 256 * 1024) throw new Error('registry.json exceeds host 256KB download cap');
+	const data = JSON.parse(raw.toString('utf8'));
+	const count = await validateRegistry(data, root);
+	console.log(`host catalog contract (offline): ${count} entries accepted`);
 } catch (err) {
- console.error(`host catalog: ${err.message}`);
- process.exitCode = 1;
-} finally {
- await rm(dir, { recursive: true, force: true });
+	console.error(`host catalog contract: ${err.message}`);
+	process.exitCode = 1;
 }

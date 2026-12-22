@@ -1,5 +1,5 @@
 // Offline-only adapter for the synthetic Tieba sidecar. No real platform API.
-import { startFixture } from '../../prototypes/tieba/host.mjs';
+import { startFixture } from '../../tieba/host.mjs';
 
 export const apiVersion = 1;
 export const instances = [];
