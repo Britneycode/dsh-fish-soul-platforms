@@ -1,0 +1,4 @@
+# dsh-fish-qq-official-bot bundle patch
+- insert:
+    - id: fish-qq-official-bot
+      name: 'dsh-fish-qq-official-bot'
