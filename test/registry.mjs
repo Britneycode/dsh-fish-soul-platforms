@@ -35,5 +35,14 @@ try {
  await assert.rejects(validateRegistry(registry({...external,source:{...external.source,repository:'https://github.com.evil.example/user/repo'}}),root));
  await assert.rejects(validateRegistry(registry({...external,source:{...external.source,commit:'main'}}),root));
  await assert.rejects(validateRegistry(registry({...external,source:{...external.source,repository:'https://github.com/../..'}}),root));
- console.log('registry validation: valid, duplicate, escaping, unsupported, install and external sources OK');
+ await assert.rejects(validateRegistry(registry({...external,install:{npm:'@deepseek-ai/core',version:'1.0.0'}}),root));
+ await assert.rejects(validateRegistry(registry({...external,source:{...external.source,path:'a/'.repeat(201)+'b'}}),root));
+ await assert.rejects(validateRegistry(registry({...entry,id:'dup-1',install:{npm:'dsh-fish-example',version:'0.1.0'}},{...external,id:'dup-2',install:{npm:'dsh-fish-example',version:'1.0.0'}}),root));
+ const overLimit = Array.from({length:201},(_,i)=>({...external,id:`p-${i}`}));
+ await assert.rejects(validateRegistry(registry(...overLimit),root));
+ await writeFile(join(root,'plugins','example','package.json'),JSON.stringify({name:'dsh-fish-example',version:'0.1.0',files:['missing.js']}));
+ await assert.rejects(validateRegistry(registry({...entry,install:{npm:'dsh-fish-example',version:'0.1.0'}}),root));
+ await writeFile(join(root,'plugins','example','package.json'),JSON.stringify({name:'dsh-fish-example',version:'0.1.0',dsh:{bundle:{patch:'missing.yml'}}}));
+ await assert.rejects(validateRegistry(registry({...entry,install:{npm:'dsh-fish-example',version:'0.1.0'}}),root));
+ console.log('registry validation: valid, duplicate, escaping, unsupported, install, limits, bundle patch and external sources OK');
 } finally { await rm(root,{recursive:true,force:true}); }
