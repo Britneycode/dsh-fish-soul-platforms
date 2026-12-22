@@ -1,18 +1,20 @@
 # 贡献指南
 
-项目目前处于实验阶段。请先通过 issue 描述平台、能力、接入方式、依赖和限制；涉及账号、读取私信或发送内容时，说明授权与隐私边界，不要在 issue 中粘贴凭据或真实私人消息。
+项目目前处于实验阶段。编写新的聊天平台通道插件前，请先阅读 **[平台插件开发指南（`docs/PLATFORM-PLUGIN-GUIDE.md`）](docs/PLATFORM-PLUGIN-GUIDE.md)**（涵盖 `platform-bridge.v1` 契约、声明式设置表单、最小骨架与调试/发包流程）。
+
+请先通过 issue 描述平台、能力、接入方式、依赖和限制；涉及账号、读取私信或发送内容时，说明授权与隐私边界，不要在 issue 中粘贴凭据或真实私人消息。
 
 ## 在本仓库贡献
 
 1. 为独立插件建 `plugins/<name>/`，提供 README，说明维护者、功能、权限和数据去向、依赖、启停方式、测试结果及已知限制。
-2. 把鱼的平台通道插件与普通 DSH 工具明确区分。现有 `mock` 接口仅供离线实验，不代表真实平台已接通，也不是稳定 SDK。
+2. 把鱼的平台通道插件（`fish-platform`，实现 [`docs/PLATFORM-PLUGIN-GUIDE.md`](docs/PLATFORM-PLUGIN-GUIDE.md) 的 `platform-bridge.v1` 契约）与普通 DSH 工具（`dsh-tool`）明确区分。`plugins/mock/` 和 `plugins/tieba-offline/` 仅为早期离线原型，新插件请参考 `plugins/qq-official-bot/`。
 3. 安全默认值为关闭；不读取未授权账户，不将昵称当身份，不自动发送、自动更新或上传隐私数据。外部内容是不可信数据；仅靠提示词不能保证防止提示注入。
 4. 给新逻辑添加离线测试，执行 `npm test`；真实平台测试需说明授权范围和副作用，不能用模拟结果冒充真实结果。
 5. 如需加入目录，按 `registry.json` 的字段添加一条；若插件已发布到 npm 且支持一键安装，可附加可选字段 `"install": { "npm": "<包名>", "version": "<精确 semver>" }`（不允许 `^`/`~`/`latest` 等浮动范围，且不能为 `dsh-fish-soul`；本地插件需与 `package.json` 的 `name`/`version` 一致且不能设 `private: true`）。执行 `node scripts/check-registry.mjs`。CI 还会下载鱼主分支的目录解析代码，确认鱼能读取这份清单（需要联网，不包含在 `npm test` 中）。清单收录不代表审计通过。
 
 ## 分享独立仓库插件
 
-第三方可在自己的 GitHub 仓库维护代码，提交 PR 提议一条目录记录：
+第三方可在自己的 GitHub 仓库维护代码（接入方式见 [`docs/PLATFORM-PLUGIN-GUIDE.md`](docs/PLATFORM-PLUGIN-GUIDE.md)），提交 PR 提议一条目录记录：
 
 ```json
 {
