@@ -76,12 +76,14 @@ jobs:
           };
 
           const headSha = process.env.TARGET_SHA || execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+          const tagCommit = (tag) => execFileSync('git', ['rev-parse', `${tag}^{commit}`], { encoding: 'utf8' }).trim();
           for (const item of items) {
             const { npm, version } = item.install;
             const dir = resolve(item.source.path);
             const tag = tagFor(npm, version);
             let meta = await lookupNpmVersion(npm, version);
-            if (!meta) {
+            const publishedNow = !meta;
+            if (publishedNow) {
               console.log(`publishing ${npm}@${version} from ${item.source.path}`);
               execFileSync('npm', ['publish', '--provenance', '--access', 'public'], {
                 cwd: dir,
@@ -97,11 +99,19 @@ jobs:
             } else {
               console.log(`found ${npm}@${version} on npm; verifying gitHead/tag/Release`);
             }
-            if (meta.gitHead && meta.gitHead !== headSha) {
+            // 四环基准 = npm 上的 gitHead（发布那次提交）；本次新发的必须是当前 HEAD。
+            // 已发布过的老版本不再要求 gitHead === HEAD —— HEAD 会随 main 继续前进。
+            if (publishedNow && meta.gitHead && meta.gitHead !== headSha) {
               throw new Error(`four-ring mismatch for ${npm}@${version}: npm gitHead=${meta.gitHead} !== HEAD=${headSha}`);
             }
-            if (!hasTag(tag)) {
-              execFileSync('git', ['tag', tag, headSha], { stdio: 'inherit' });
+            const publishSha = meta.gitHead || headSha;
+            if (hasTag(tag)) {
+              const at = tagCommit(tag);
+              if (meta.gitHead && at !== meta.gitHead) {
+                throw new Error(`four-ring mismatch for ${npm}@${version}: tag ${tag}=${at} !== npm gitHead=${meta.gitHead}`);
+              }
+            } else {
+              execFileSync('git', ['tag', tag, publishSha], { stdio: 'inherit' });
               execFileSync('git', ['push', 'origin', `refs/tags/${tag}`], { stdio: 'inherit' });
             }
             if (!hasRelease(tag)) {
@@ -114,10 +124,11 @@ jobs:
                   '--title',
                   `${item.name} (${tag})`,
                   '--notes',
-                  `Published \`${tag}\` to npm from \`${item.source.path}\` at \`${headSha}\`.`,
+                  `Published \`${tag}\` to npm from \`${item.source.path}\` at \`${publishSha}\`.`,
                 ],
                 { stdio: 'inherit' }
               );
             }
           }
+
           EOF
