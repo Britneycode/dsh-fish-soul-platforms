@@ -1,0 +1,4 @@
+# dsh-fish-qq-group-admin bundle patch
+- insert:
+    - id: fish-qq-group-admin
+      name: 'dsh-fish-qq-group-admin'

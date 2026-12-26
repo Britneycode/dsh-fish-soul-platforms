@@ -19,6 +19,16 @@
       "capabilities": ["private-read", "send"],
       "summary": "通过 QQ 开放平台 WebSocket Gateway 接入官方 QQ 机器人（私聊 C2C、群 @、图片与可选 SILK 语音/主动开口）；需自行申请 AppID 与 ClientSecret，不替代 SnowLuma。",
       "install": { "npm": "dsh-fish-qq-official-bot", "version": "0.1.0" }
+    },
+    {
+      "id": "qq-group-admin",
+      "name": "QQ 群管理",
+      "kind": "fish-platform",
+      "status": "experimental",
+      "source": { "type": "local", "path": "plugins/qq-group-admin" },
+      "capabilities": ["private-read", "send"],
+      "summary": "发版公告（盯 npm 新版发群）与入群申请（事件直处理 + 轮询兜底，自动同意或主人私聊拍板）；自连 SnowLuma OneBot WS，取代鱼本体群管理。",
+      "install": { "npm": "dsh-fish-qq-group-admin", "version": "0.1.0" }
     }
   ]
 }

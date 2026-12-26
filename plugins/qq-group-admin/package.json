@@ -1,0 +1,42 @@
+{
+  "name": "dsh-fish-qq-group-admin",
+  "version": "0.1.0",
+  "description": "QQ 群管理（发版公告 + 入群申请）可选平台插件，适用于 dsh-fish-soul（鱼）",
+  "type": "module",
+  "main": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "group-admin.mjs",
+    "config-store.mjs",
+    "version.mjs",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Britneycode/dsh-fish-soul-platforms.git",
+    "directory": "plugins/qq-group-admin"
+  },
+  "homepage": "https://github.com/Britneycode/dsh-fish-soul-platforms/tree/main/plugins/qq-group-admin#readme",
+  "bugs": {
+    "url": "https://github.com/Britneycode/dsh-fish-soul-platforms/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "dsh",
+    "dsh-fish-soul",
+    "qq-bot"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
