@@ -5,6 +5,6 @@
   "type": "module",
   "engines": { "node": ">=22.5.0" },
   "scripts": {
-    "test": "node scripts/check-registry.mjs && node scripts/check-host-catalog.mjs && node test/registry.mjs && node test/mock-plugin.mjs && node test/tieba-offline-plugin.mjs && node prototypes/tieba/test.mjs && node prototypes/tieba/poll-probe.test.mjs && node prototypes/tieba/recovery-fixture.test.mjs && node test/tieba-public-read.mjs && node scripts/run-py-tests.mjs && node test/qq-official-bot.mjs"
+    "test": "node scripts/check-registry.mjs && node scripts/check-host-catalog.mjs && node test/registry.mjs && node test/mock-plugin.mjs && node test/tieba-offline-plugin.mjs && node prototypes/tieba/test.mjs && node prototypes/tieba/poll-probe.test.mjs && node prototypes/tieba/recovery-fixture.test.mjs && node test/tieba-public-read.mjs && node scripts/run-py-tests.mjs && node test/qq-official-bot.mjs && node test/qq-group-admin.mjs"
   }
 }
