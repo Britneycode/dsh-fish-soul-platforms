@@ -17,7 +17,8 @@
       "status": "experimental",
       "source": { "type": "local", "path": "plugins/qq-official-bot" },
       "capabilities": ["private-read", "send"],
-      "summary": "通过 QQ 开放平台 WebSocket Gateway 接入官方 QQ 机器人（私聊 C2C、群 @、图片与可选 SILK 语音/主动开口）；需自行申请 AppID 与 ClientSecret，不替代 SnowLuma。"
+      "summary": "通过 QQ 开放平台 WebSocket Gateway 接入官方 QQ 机器人（私聊 C2C、群 @、图片与可选 SILK 语音/主动开口）；需自行申请 AppID 与 ClientSecret，不替代 SnowLuma。",
+      "install": { "npm": "dsh-fish-qq-official-bot", "version": "0.1.0" }
     }
   ]
 }
