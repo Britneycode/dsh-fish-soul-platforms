@@ -167,6 +167,9 @@ export class GroupAdmin {
 		this.requestTimer = null;
 		this.stopped = true;
 		this.running = null;
+		// 同 flag 正在处理中就挡住：写状态（handled/pending）发生在 OneBot 调用返回之后，
+		// 事件路与轮询路并发时两边都会看到同一个「还没落地」的 flag，必须在这里占位
+		this.inFlight = new Set();
 	}
 
 	/** 统一走 persist 落盘：本体是 setKv，这里换成注入回调，失败只记日志不拖垮流程。 */
@@ -362,21 +365,34 @@ export class GroupAdmin {
 		return handled.filter(Boolean);
 	}
 
-	/** 一个申请：自动同意（默认）或记下来等主人拍板。 */
+	/**
+	 * 一个申请：自动同意（默认）或记下来等主人拍板。
+	 * 按 flag 占位去重：首条路径还在等 OneBot 返回时，另一条路（事件 vs 轮询）拿同一个 flag
+	 * 进来直接返回 null，不会重复 set_group_add_request。
+	 */
 	async processRequest(info) {
-		const c = this.config();
-		if (c.autoApprove) {
-			await this.applyDecision(info, true);
-			return { ...info, approved: true };
+		const flag = String(info?.flag ?? '');
+		if (flag !== '') {
+			if (this.inFlight.has(flag)) return null;
+			this.inFlight.add(flag);
 		}
-		const list = this.pending();
-		if (!list.some((p) => p.flag === info.flag)) {
-			list.unshift(info);
-			this.state.pending = list.slice(0, 50);
-			this.save();
+		try {
+			const c = this.config();
+			if (c.autoApprove) {
+				await this.applyDecision(info, true);
+				return { ...info, approved: true };
+			}
+			const list = this.pending();
+			if (!list.some((p) => p.flag === info.flag)) {
+				list.unshift(info);
+				this.state.pending = list.slice(0, 50);
+				this.save();
+			}
+			this.notifyMaster(`群 ${info.groupId}：${describeRequest(info)} 想入群，回"/鱼 同意"或"/鱼 拒绝"。`);
+			return { ...info, approved: false };
+		} finally {
+			if (flag !== '') this.inFlight.delete(flag);
 		}
-		this.notifyMaster(`群 ${info.groupId}：${describeRequest(info)} 想入群，回"/鱼 同意"或"/鱼 拒绝"。`);
-		return { ...info, approved: false };
 	}
 
 	/** 真正调 OneBot 处理（同意/拒绝），并记一笔。 */

@@ -12,6 +12,7 @@ import {
 } from '../plugins/qq-group-admin/index.mjs';
 
 const tmp = mkdtempSync(join(tmpdir(), 'qq-ga-test-'));
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 try {
 	// ── 1. 配置归一（含插件新增三字段）──
 	let cfg = normalizeConfig(undefined);
@@ -220,6 +221,57 @@ try {
 	assert.equal(calls.filter((c) => c[0] === 'set_group_add_request').length, 1);
 	console.log('✓ 4. handleRequestEvent/decide/pollRequests');
 
+	// ── 4b. 并发同 flag 去重：首次 set_group_add_request 挂起时，另一条路不得再处理同一个 flag ──
+	{
+		const concState = normalizeState({});
+		const concCalls = [];
+		let release;
+		const gate = new Promise((res) => { release = res; });
+		let first = true;
+		const concAdmin = new GroupAdmin({
+			state: concState,
+			getConfig: () => ({ enabled: true, groupId: '1125962189', autoApprove: true }),
+			log: () => {},
+			call: async (action, params) => {
+				concCalls.push([action, params]);
+				if (action === 'set_group_add_request') {
+					if (first) { first = false; await gate; } // 首次调用挂起，直到测试放行
+					return null;
+				}
+				if (action === 'get_group_system_msg') {
+					return [{ flag: 'FLAG-DUP', requester_uin: 30003, requester_nick: '并发', message: '同一个人', inviter_uin: 0 }];
+				}
+				return null;
+			},
+			sendGroup: async () => {},
+			notifyMaster: () => {},
+			now: () => 3000
+		});
+		const dupEv = { post_type: 'request', request_type: 'group', sub_type: 'add', group_id: 1125962189, user_id: '30003', comment: '同一个人', flag: 'FLAG-DUP' };
+		// 事件路先到，卡在挂起的 set_group_add_request 上
+		const evP = concAdmin.handleRequestEvent(dupEv);
+		await sleep(5);
+		assert.equal(concCalls.filter((c) => c[0] === 'set_group_add_request').length, 1);
+		// 轮询路与事件路同时在跑，拿同一个 flag（还没写进 handled）：必须被挡住，不重复调用
+		const pollP = concAdmin.pollRequests();
+		const directP = concAdmin.processRequest({ flag: 'FLAG-DUP', subType: 'add', userId: '30003', nick: '并发', comment: '同一个人', groupId: '1125962189', at: 3000 });
+		assert.equal(await directP, null, '同 flag 在途时直接跳过');
+		const polled = await pollP;
+		assert.deepEqual(polled, [], '轮询不能把在途 flag 当新申请再处理');
+		assert.equal(concCalls.filter((c) => c[0] === 'set_group_add_request').length, 1, '同一 flag 只应调用一次 set_group_add_request');
+		release();
+		const evR = await evP;
+		assert.equal(evR.approved, true);
+		assert.equal(concCalls.filter((c) => c[0] === 'set_group_add_request').length, 1, '放行后总数仍是 1');
+		assert.equal(concState.handled.filter((f) => f === 'FLAG-DUP').length, 1);
+		assert.equal(concState.members.filter((m) => m.userId === '30003').length, 1, 'members 不能重复入账');
+		assert.equal(concAdmin.inFlight.size, 0, '结束后占位释放，后续新 flag 不受影响');
+		// 占位只挡在途：处理完的新 flag 照常走
+		const okCall = await concAdmin.processRequest({ flag: 'FLAG-NEXT', subType: 'add', userId: '30004', nick: '下一位', comment: '', groupId: '1125962189', at: 3001 });
+		assert.equal(okCall.approved, true);
+	}
+	console.log('✓ 4b. processRequest in-flight per-flag dedup (event vs poll concurrent)');
+
 	// ── 5. 假 WS transport：请求事件与主人拍板走完整链路，别的事情一律忽略 ──
 	class FakeWs {
 		static instances = [];
@@ -229,7 +281,6 @@ try {
 		emitOpen() { this.onopen?.(); }
 		emit(obj) { this.onmessage?.({ data: JSON.stringify(obj) }); }
 	}
-	const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 	// 把假 WS 上还没回的 echo 全部回 ok，顺带等异步处理链跑完
 	async function drainWs(ws) {
 		const responded = new Set();
