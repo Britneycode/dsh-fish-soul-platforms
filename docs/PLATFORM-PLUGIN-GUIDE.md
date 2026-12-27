@@ -110,15 +110,15 @@ ext:<platform>:<private|group>:<targetId>
 
 ### 可选成员（零前端代码自动生成设置页）
 
-鱼的设置页「平台 → 插件目录 → 已安装的平台插件」会直接读取以下字段并渲染表单与快捷按钮：
+已安装的平台插件会在鱼的设置页「平台 → `<plugin.name>`」（子页签 ID 为 `ext-<id>`）拥有独立通道页并渲染配置表单；「平台 → 插件目录 → 已安装的平台插件」只展示状态、「打开设置」跳转与「最近收到过的 ID」快捷操作（不再重复渲染表单）。前端视觉令牌、控件契约和自定义页面规范见主仓库的 [平台插件前端 UI 设计与接入指南](https://github.com/Britneycode/dsh-fish-soul/blob/main/docs/ui-design-guide.md)。
 
 | 成员 | 类型 / 签名 | 说明 |
 | --- | --- | --- |
 | `capabilities` | `string[]` | 如 `['private-read', 'send']` |
-| `configFields` | `Array<ConfigField>` | 声明式表单字段数组，支持 `type: 'boolean' \| 'text' \| 'secret' \| 'lines'`；字段支持 `key`、`label`、`hint?`、`placeholder?`、`hasKey?`（`secret` 类型默认读取 `configView.hasSecret` 显示「已保存，留空保持不变」） |
+| `configFields` | `Array<ConfigField>` | 声明式表单字段数组，支持 `type: 'boolean' \| 'text' \| 'secret' \| 'lines'`；字段支持 `key`、`label`、`hint?`、`placeholder?`、`hasKey?`（`boolean` 渲染为统一 `ui.Switch`，保存体恒为 `true`/`false`，禁原生 `input[type=checkbox]`；`secret` 读 `configView.hasSecret` 等布尔标志，留空时不会出现在保存体里以免冲掉原密钥；仅当声明了 `key: 'enabled'` 或 `getConfigView()` 自带 `enabled` 时，第一行才渲染「`<name>` 接入」即时开关） |
 | `getConfigView()` | `() => object` | 返回当前配置视图。**密钥字段必须脱敏**，改用 `hasSecret: true/false` 等布尔标志回显 |
 | `saveConfig(patch)` | `async (patch) => { ok: boolean, error?: string }` | 保存设置页提交的配置并按需重连 |
-| `getRecentPeers()` | `() => Array<{ chatType: 'private' \| 'group', id: string, preview?: string }>` | 最近收到过的用户/群 ID 列表；面板会自动渲染「设为主人」「加入白名单」按钮 |
+| `getRecentPeers()` | `() => Array<{ chatType: 'private' \| 'group', id: string, preview?: string }>` | 最近收到过的用户/群 ID 列表；目录页已安装卡片会自动渲染「设为主人」「加入白名单」按钮 |
 | `quickActions` | `Array<object>` | 可选快捷动作元数据（透传给状态视图） |
 | `runAction(action, payload)` | `async (action, payload) => { ok: boolean, message?: string, error?: string }` | 内置 UI 会调用的 `action`：`reconnect`、`set_master`（`{ id }`）、`allow_user`（`{ id }`）、`allow_group`（`{ id }`） |
 | `attachBridge(api)` | `(api) => void` | 宿主挂载时传入 `api` 对象（详见第 5 节） |
@@ -127,6 +127,8 @@ ext:<platform>:<private|group>:<targetId>
 | `masterChannelId()` | `() => string` | 返回当前主人的 `ext:<platform>:private:<id>` 通道 ID（用于主动开口） |
 | `isMasterChannel(channelId)` | `(channelId) => boolean` | 判断该私聊通道是否为配置的主人 |
 | `proactiveAllowed(channelId)` | `(channelId) => boolean` | 是否允许对该通道主动开口（默认应返回 `false`） |
+
+`status()` 返回非空 `lastError` 时，通道页会自动渲染「连接提示」行；返回非空 `voiceToolchain` 时，会自动渲染「语音工具链」行。
 
 ---
 

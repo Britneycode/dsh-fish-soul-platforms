@@ -1,6 +1,6 @@
 # 贡献指南
 
-项目目前处于实验阶段。编写新的聊天平台通道插件前，请先阅读 **[平台插件开发指南（`docs/PLATFORM-PLUGIN-GUIDE.md`）](docs/PLATFORM-PLUGIN-GUIDE.md)**（涵盖 `platform-bridge.v1` 契约、声明式设置表单、最小骨架与调试/发包流程）。
+项目目前处于实验阶段。编写新的聊天平台通道插件前，请先阅读 **[平台插件开发指南（`docs/PLATFORM-PLUGIN-GUIDE.md`）](docs/PLATFORM-PLUGIN-GUIDE.md)**（涵盖 `platform-bridge.v1` 契约、声明式设置表单、最小骨架与调试/发包流程）；若需自定义前端界面，请一并遵守主仓库的 [平台插件前端 UI 设计与接入指南](https://github.com/Britneycode/dsh-fish-soul/blob/main/docs/ui-design-guide.md)。
 
 请先通过 issue 描述平台、能力、接入方式、依赖和限制；涉及账号、读取私信或发送内容时，说明授权与隐私边界，不要在 issue 中粘贴凭据或真实私人消息。
 
