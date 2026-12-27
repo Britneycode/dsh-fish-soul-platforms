@@ -10,6 +10,7 @@
 
 - `fish-platform`（聊天通道）与 `dsh-tool`（模型工具）的区分；
 - 真实生产桥接 `platform-bridge.v1` / `pending.v1` 契约与声明式设置页 `configFields`；
+- 自定义前端页面对齐主插件视觉与交互，请另读主仓库的 [平台插件前端 UI 设计与接入指南](https://github.com/Britneycode/dsh-fish-soul/blob/main/docs/ui-design-guide.md)；
 - 可直接复制改写的最小 `index.mjs` 骨架；
 - 本地联调、离线测试、发 npm 及提 `registry.json` PR 上架一键安装的完整流程。
 
